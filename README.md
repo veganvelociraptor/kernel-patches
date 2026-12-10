@@ -91,7 +91,6 @@ These are mostly small compatibility, diagnostic, or hardware-specific fixes fro
 - `amdgpu-vm_update-cpu.patch` — Disables doorbells for SDMA 5.2 (hang workaround).
 - `cap_sys_nice_begone.patch` — Allows any AMDGPU context priority.
 - `fixed-cmdline-limit.patch` — Fixes `MAX_ARG_STRLEN` scaling.
-- `hotfix-clang-lto.patch.x86.patch` — Clang LTO target fix.
 - `hotfix-devtmp-none-dev.patch` — Mounts devtmpfs as “none”.
 - `hotfix-diagnostics.patch` — Quiets noisy kernel messages.
 - `hotfix-fbcon-fonts.patch` — Better default framebuffer font selection.
