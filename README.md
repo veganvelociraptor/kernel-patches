@@ -29,7 +29,7 @@ Sources used:
 
 ### CPU Idle & Frequency
 
-- **`0001-6.12-nap-v0.6.6.patch`** — **NAP** (Neural Adaptive Predictor) is an experimental **cpuidle governor**. It uses a small neural network (MLP) to predict how long the CPU will stay idle and selects the deepest suitable C-state.. Source: [Firelzrd](https://github.com/firelzrd/nap). Last update: 2026-11-01.
+- **`0001-6.12.74-nap-v0.7.1`** — **NAP** (Neural Adaptive Predictor) is an experimental **cpuidle governor**. It uses a small neural network (MLP) to predict how long the CPU will stay idle and selects the deepest suitable C-state.. Source: [Firelzrd](https://github.com/firelzrd/nap). Last update: 2026-11-01.
 
 - **`0001-linux7.3-reflex0.4.0.patch`** — **Reflex** is a **cpufreq scaling governor** based on schedutil. It adds a fast path that measures actual demand from idle time and quickly ramps frequency when the CPU is falling behind, instead of waiting for PELT. Source: [Firelzrd](https://github.com/firelzrd/reflex). Last update: 2026-10-12.
 
@@ -56,7 +56,7 @@ Sources used:
 
 - **`0001-block-patches.patch`** — Reduces lock contention in the **mq-deadline** and **BFQ** IO schedulers by skipping expensive merge lookups when the queue lock is already contended and by serializing BFQ dispatch. Source: Jens Axboe. Last update: 2024-01.
 
-- **`0001-xanmod-block-rq_affinity.patch`** — **Force full multithreading of block I/O.** Sets `rq_affinity` so that I/O completion is always processed on the submitting CPU, improving IOPS on multi-queue devices. Source: [XanMod](https://github.com/xanmod/linux/commit/d0bc09370b4ad746f867a4d8e8cfd689859bbd6e). Last update: 2020.
+- **`0001-xanmod-block-rq_affinity-7.3`** — **Force full multithreading of block I/O.** Sets `rq_affinity` so that I/O completion is always processed on the submitting CPU, improving IOPS on multi-queue devices. Source: [XanMod](https://github.com/xanmod/linux/commit/d0bc09370b4ad746f867a4d8e8cfd689859bbd6e). Last update: 2020.
 
 
 ### Compiler & CPU Optimizations
