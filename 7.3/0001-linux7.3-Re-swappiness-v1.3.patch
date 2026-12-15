@@ -691,12 +691,8 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  }
  
  /*
-@@ -4605,10 +4619,10 @@
- 	parent_lrugen = &parent_lruvec->lrugen;
- 
- 	for (i = 0; i < get_nr_gens(child_lruvec, type); i++) {
--		int gen = lru_gen_from_seq(child_lrugen->max_seq - i);
-+		int gen = lru_gen_from_seq(child_lrugen->max_seq[type] - i);
+@@ -4617,18 +4617,18 @@
+ 	for (gen = 0; gen < MAX_NR_GENS; gen++) {
  		long nr_pages = child_lrugen->nr_pages[gen][type][zone];
 -		int child_lru_active = lru_gen_is_active(child_lruvec, gen) ? LRU_ACTIVE : 0;
 -		int parent_lru_active = lru_gen_is_active(parent_lruvec, gen) ? LRU_ACTIVE : 0;
@@ -705,7 +701,9 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  
  		/* Assuming that child pages are colder than parent pages */
  		list_splice_tail_init(&child_lrugen->folios[gen][type][zone],
-@@ -4618,7 +4632,7 @@
+ 				      &parent_lrugen->folios[gen][type][zone]);
+ 
+ 		WRITE_ONCE(child_lrugen->nr_pages[gen][type][zone], 0);
  		WRITE_ONCE(parent_lrugen->nr_pages[gen][type][zone],
  			   parent_lrugen->nr_pages[gen][type][zone] + nr_pages);
  
@@ -714,6 +712,9 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  			__update_lru_size(child_lruvec, lru + child_lru_active, zone, -nr_pages);
  			__update_lru_size(parent_lruvec, lru + parent_lru_active, zone, nr_pages);
  		}
+ 	}
+ }
+
 @@ -4974,21 +4988,29 @@
  	return scanned;
  }
