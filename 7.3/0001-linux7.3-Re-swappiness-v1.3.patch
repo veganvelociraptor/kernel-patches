@@ -1,16 +1,11 @@
-Patch follows 7.3's control flow instead of forcing the 7.1 shape:
-  * try_to_inc_min_seq() stays void; only the cross-type min_seq clamp goes
-  * should_run_aging() keeps the DEF_PRIORITY gentle-aging fast path
-  * selective try_to_inc_max_seq() is in try_to_shrink_lruvec(), where
-    7.3 moved it out of get_nr_to_scan()
-  * lruvec_evictable_size() walks max_seq[type]
-  * scan_folios()/evict_folios() keep the 7.3 isolate_folios() shape
+Re-swappiness v1.3 fixed for CachyOS kernel 7.3.9
 
----
+- Converts max_seq to per-type array so anon and file can age independently
+- Updates all call sites, should_run_aging, try_to_inc_max_seq, seq_show, and init
+- Compatible with the 7.3.9 __lru_gen_reparent_memcg loop that walks all MAX_NR_GENS
 
-diff -Naur a/include/linux/mm_inline.h b/include/linux/mm_inline.h
---- a/include/linux/mm_inline.h	2026-11-07 14:00:17.799613322 +0000
-+++ b/include/linux/mm_inline.h	2026-11-07 14:00:17.803613322 +0000
+--- a/include/linux/mm_inline.h	2026-12-15 11:54:23.000000000 +0000
++++ b/include/linux/mm_inline.h	2026-12-15 18:02:57.152023303 +0000
 @@ -162,9 +162,9 @@
  	return ((flags & LRU_GEN_MASK) >> LRU_GEN_PGOFF) - 1;
  }
@@ -74,10 +69,9 @@ diff -Naur a/include/linux/mm_inline.h b/include/linux/mm_inline.h
  	flags = set_mask_bits(&folio->flags.f, LRU_GEN_MASK, flags);
  	gen = ((flags & LRU_GEN_MASK) >> LRU_GEN_PGOFF) - 1;
  
-diff -Naur a/include/linux/mmzone.h b/include/linux/mmzone.h
---- a/include/linux/mmzone.h	2026-11-07 14:00:17.799613322 +0000
-+++ b/include/linux/mmzone.h	2026-11-07 14:00:17.807613323 +0000
-@@ -550,23 +550,20 @@
+--- a/include/linux/mmzone.h	2026-12-15 11:54:23.000000000 +0000
++++ b/include/linux/mmzone.h	2026-12-15 18:02:57.152023303 +0000
+@@ -552,23 +552,20 @@
  
  /*
   * The youngest generation number is stored in max_seq for both anon and file
@@ -107,7 +101,7 @@ diff -Naur a/include/linux/mmzone.h b/include/linux/mmzone.h
  	/* the multi-gen LRU lists, lazily sorted on eviction */
  	struct list_head folios[MAX_NR_GENS][ANON_AND_FILE][MAX_NR_ZONES];
  	/* the multi-gen LRU sizes, eventually consistent */
-@@ -602,12 +599,12 @@
+@@ -604,12 +601,12 @@
  #define NR_BLOOM_FILTERS	2
  
  struct lru_gen_mm_state {
@@ -124,7 +118,7 @@ diff -Naur a/include/linux/mmzone.h b/include/linux/mmzone.h
  	/* Bloom filters flip after each iteration */
  	unsigned long *filters[NR_BLOOM_FILTERS];
  	/* the mm stats for debugging */
-@@ -617,8 +614,10 @@
+@@ -619,8 +616,10 @@
  struct lru_gen_mm_walk {
  	/* the lruvec under reclaim */
  	struct lruvec *lruvec;
@@ -137,9 +131,8 @@ diff -Naur a/include/linux/mmzone.h b/include/linux/mmzone.h
  	/* the next address within an mm to scan */
  	unsigned long next_addr;
  	/* to batch promoted pages */
-diff -Naur a/mm/vmscan.c b/mm/vmscan.c
---- a/mm/vmscan.c	2026-11-07 14:00:17.803613322 +0000
-+++ b/mm/vmscan.c	2026-11-07 14:00:17.807613323 +0000
+--- a/mm/vmscan.c	2026-12-15 11:54:23.000000000 +0000
++++ b/mm/vmscan.c	2026-12-15 18:04:13.872023303 +0000
 @@ -835,6 +835,12 @@
  };
  
@@ -148,7 +141,7 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
 +#define RESWAPPINESS_PROGNAME	"Re-swappiness: MGLRU anon/file independent aging"
 +#define RESWAPPINESS_AUTHOR		"Masahito Suzuki"
 +
-+#define RESWAPPINESS_VERSION	"1.4"
++#define RESWAPPINESS_VERSION	"1.3"
 +
  /*
   * Only used on a mapped folio in the eviction (rmap walk) path, where promotion
@@ -328,7 +321,7 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  		success = true;
  	}
  
-@@ -3223,7 +3237,7 @@
+@@ -3226,7 +3240,7 @@
  	int hist, tier;
  	struct lru_gen_folio *lrugen = &lruvec->lrugen;
  	bool clear = carryover ? NR_HIST_GENS == 1 : NR_HIST_GENS > 1;
@@ -337,7 +330,7 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  
  	lockdep_assert_held(&lruvec->lru_lock);
  
-@@ -3361,7 +3375,7 @@
+@@ -3364,7 +3378,7 @@
  		WRITE_ONCE(lrugen->nr_pages[gen][type][zone],
  			   lrugen->nr_pages[gen][type][zone] + delta);
  
@@ -346,7 +339,7 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  			lru += LRU_ACTIVE;
  		__update_lru_size(lruvec, lru, zone, delta);
  	}
-@@ -3391,7 +3405,7 @@
+@@ -3394,7 +3408,7 @@
  		return true;
  
  	if (vma_is_anonymous(vma))
@@ -355,7 +348,7 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  
  	if (WARN_ON_ONCE(!vma->vm_file || !vma->vm_file->f_mapping))
  		return true;
-@@ -3400,8 +3414,13 @@
+@@ -3403,8 +3417,13 @@
  	if (mapping_unevictable(mapping))
  		return true;
  
@@ -370,7 +363,7 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  
  	if (walk->swappiness > MAX_SWAPPINESS)
  		return true;
-@@ -3554,7 +3573,7 @@
+@@ -3557,7 +3576,7 @@
  	struct mem_cgroup *memcg = lruvec_memcg(walk->lruvec);
  	struct pglist_data *pgdat = lruvec_pgdat(walk->lruvec);
  	DEFINE_MAX_SEQ(walk->lruvec);
@@ -379,7 +372,7 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  	unsigned int nr;
  	pmd_t pmdval;
  
-@@ -3642,7 +3661,7 @@
+@@ -3645,7 +3664,7 @@
  	struct mem_cgroup *memcg = lruvec_memcg(walk->lruvec);
  	struct pglist_data *pgdat = lruvec_pgdat(walk->lruvec);
  	DEFINE_MAX_SEQ(walk->lruvec);
@@ -388,7 +381,7 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  
  	VM_WARN_ON_ONCE(pud_leaf(*pud));
  
-@@ -3771,7 +3790,7 @@
+@@ -3774,7 +3793,7 @@
  			walk_pmd_range_locked(pud, addr, vma, args, bitmap, &first);
  		}
  
@@ -397,7 +390,7 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  			continue;
  
  		walk->mm_stats[MM_NONLEAF_FOUND]++;
-@@ -3782,7 +3801,7 @@
+@@ -3785,7 +3804,7 @@
  		walk->mm_stats[MM_NONLEAF_ADDED]++;
  
  		/* carry over to the next generation */
@@ -406,7 +399,7 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  	}
  
  	walk_pmd_range_locked(pud, -1, vma, args, bitmap, &first);
-@@ -3851,7 +3870,7 @@
+@@ -3854,7 +3873,7 @@
  		err = -EBUSY;
  
  		/* another thread might have called inc_max_seq() */
@@ -415,7 +408,7 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  			break;
  
  		/* the caller might be holding the lock for write */
-@@ -3965,7 +3984,7 @@
+@@ -3968,7 +3987,7 @@
  
  	/* find the oldest populated generation */
  	for_each_evictable_type(type, swappiness) {
@@ -424,7 +417,7 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  			gen = lru_gen_from_seq(min_seq[type]);
  
  			for (zone = 0; zone < MAX_NR_ZONES; zone++) {
-@@ -3987,16 +4006,6 @@
+@@ -3990,16 +4009,6 @@
  	if (!seq_inc_flag)
  		return;
  
@@ -441,7 +434,7 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  	for_each_evictable_type(type, swappiness) {
  		if (min_seq[type] <= lrugen->min_seq[type])
  			continue;
-@@ -4006,34 +4015,30 @@
+@@ -4009,34 +4018,30 @@
  	}
  }
  
@@ -486,7 +479,7 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  	}
  
  	/*
-@@ -4042,29 +4047,26 @@
+@@ -4045,29 +4050,26 @@
  	 * with min_seq[LRU_GEN_ANON] if swapping is constrained. And if they do
  	 * overlap, cold/hot inversion happens.
  	 */
@@ -529,7 +522,7 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  unlock:
  	lruvec_unlock_irq(lruvec);
  
-@@ -4072,7 +4074,7 @@
+@@ -4075,7 +4077,7 @@
  }
  
  static bool try_to_inc_max_seq(struct lruvec *lruvec, unsigned long seq,
@@ -538,7 +531,7 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  {
  	bool success;
  	struct lru_gen_mm_walk *walk;
-@@ -4080,13 +4082,13 @@
+@@ -4083,13 +4085,13 @@
  	struct lru_gen_folio *lrugen = &lruvec->lrugen;
  	struct lru_gen_mm_state *mm_state = get_mm_state(lruvec);
  
@@ -555,7 +548,7 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  		return false;
  
  	/*
-@@ -4096,18 +4098,19 @@
+@@ -4099,18 +4101,19 @@
  	 * is less efficient, but it avoids bursty page faults.
  	 */
  	if (!should_walk_mmu()) {
@@ -578,7 +571,7 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  	walk->swappiness = swappiness;
  	walk->force_scan = force_scan;
  
-@@ -4118,7 +4121,7 @@
+@@ -4121,7 +4124,7 @@
  	} while (mm);
  done:
  	if (success) {
@@ -587,7 +580,7 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  		WARN_ON_ONCE(!success);
  	}
  
-@@ -4164,7 +4167,7 @@
+@@ -4167,7 +4170,7 @@
  	DEFINE_MIN_SEQ(lruvec);
  
  	for_each_evictable_type(type, swappiness) {
@@ -596,7 +589,7 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  			gen = lru_gen_from_seq(seq);
  			for (zone = 0; zone < MAX_NR_ZONES; zone++)
  				total += max(READ_ONCE(lrugen->nr_pages[gen][type][zone]), 0L);
-@@ -4189,8 +4192,8 @@
+@@ -4192,8 +4195,8 @@
  static bool lruvec_is_reclaimable(struct lruvec *lruvec, struct scan_control *sc,
  				  unsigned long min_ttl)
  {
@@ -607,7 +600,7 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  	int swappiness = get_swappiness(lruvec, sc);
  	struct mem_cgroup *memcg = lruvec_memcg(lruvec);
  	DEFINE_MIN_SEQ(lruvec);
-@@ -4201,8 +4204,14 @@
+@@ -4204,8 +4207,14 @@
  	if (!lruvec_is_sizable(lruvec, sc))
  		return false;
  
@@ -624,7 +617,7 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  
  	return time_is_before_jiffies(birth + min_ttl);
  }
-@@ -4278,6 +4287,7 @@
+@@ -4281,6 +4290,7 @@
  	struct pglist_data *pgdat = folio_pgdat(folio);
  	struct lruvec *lruvec;
  	struct lru_gen_mm_state *mm_state;
@@ -632,7 +625,7 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  	unsigned long max_seq;
  	int gen;
  
-@@ -4316,7 +4326,7 @@
+@@ -4319,7 +4329,7 @@
  
  	memcg = get_mem_cgroup_from_folio(folio);
  	lruvec = mem_cgroup_lruvec(memcg, pgdat);
@@ -641,7 +634,7 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  	gen = lru_gen_from_seq(max_seq);
  	mm_state = get_mm_state(lruvec);
  
-@@ -4524,28 +4534,32 @@
+@@ -4527,28 +4537,32 @@
  {
  	struct lru_gen_mm_list *mm_list = get_mm_list(memcg);
  	struct lru_gen_mm_state *mm_state = get_mm_state(lruvec);
@@ -691,7 +684,8 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  }
  
  /*
-@@ -4617,18 +4617,18 @@
+@@ -4616,8 +4630,8 @@
+ 
  	for (gen = 0; gen < MAX_NR_GENS; gen++) {
  		long nr_pages = child_lrugen->nr_pages[gen][type][zone];
 -		int child_lru_active = lru_gen_is_active(child_lruvec, gen) ? LRU_ACTIVE : 0;
@@ -701,9 +695,7 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  
  		/* Assuming that child pages are colder than parent pages */
  		list_splice_tail_init(&child_lrugen->folios[gen][type][zone],
- 				      &parent_lrugen->folios[gen][type][zone]);
- 
- 		WRITE_ONCE(child_lrugen->nr_pages[gen][type][zone], 0);
+@@ -4627,7 +4641,7 @@
  		WRITE_ONCE(parent_lrugen->nr_pages[gen][type][zone],
  			   parent_lrugen->nr_pages[gen][type][zone] + nr_pages);
  
@@ -712,10 +704,7 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  			__update_lru_size(child_lruvec, lru + child_lru_active, zone, -nr_pages);
  			__update_lru_size(parent_lruvec, lru + parent_lru_active, zone, nr_pages);
  		}
- 	}
- }
-
-@@ -4974,21 +4988,29 @@
+@@ -4985,21 +4999,29 @@
  	return scanned;
  }
  
@@ -749,7 +738,7 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  }
  
  static long get_nr_to_scan(struct lruvec *lruvec, struct scan_control *sc,
-@@ -5075,8 +5097,25 @@
+@@ -5086,8 +5108,25 @@
  		}
  
  		if (should_run_aging(lruvec, max_seq, sc, swappiness)) {
@@ -777,7 +766,7 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  			should_age = true;
  		}
  
-@@ -5556,7 +5595,7 @@
+@@ -5573,7 +5612,7 @@
  }
  
  static void lru_gen_seq_show_full(struct seq_file *m, struct lruvec *lruvec,
@@ -786,31 +775,7 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  				  unsigned long seq)
  {
  	int i;
-@@ -5571,7 +5610,7 @@
- 			const char *s = "xxx";
- 			unsigned long n[3] = {};
- 
--			if (seq == max_seq) {
-+			if (seq == max_seq[type]) {
- 				s = "RTx";
- 				n[0] = READ_ONCE(lrugen->avg_refaulted[type][tier]);
- 				n[1] = READ_ONCE(lrugen->avg_total[type][tier]);
-@@ -5596,10 +5635,12 @@
- 		const char *s = "xxxx";
- 		unsigned long n = 0;
- 
--		if (seq == max_seq && NR_HIST_GENS == 1) {
-+		if (seq == max(max_seq[LRU_GEN_ANON], max_seq[LRU_GEN_FILE]) &&
-+		    NR_HIST_GENS == 1) {
- 			s = "TYFA";
- 			n = READ_ONCE(mm_state->stats[hist][i]);
--		} else if (seq != max_seq && NR_HIST_GENS > 1) {
-+		} else if (seq != max(max_seq[LRU_GEN_ANON], max_seq[LRU_GEN_FILE]) &&
-+			   NR_HIST_GENS > 1) {
- 			s = "tyfa";
- 			n = READ_ONCE(mm_state->stats[hist][i]);
- 		}
-@@ -5633,34 +5674,58 @@
+@@ -5650,34 +5689,58 @@
  
  	seq_printf(m, " node %5d\n", nid);
  
@@ -873,12 +838,12 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
 +					else if (seq > max_seq[type])
 +						mark = '-';
 +				}
-+
-+				for (zone = 0; zone < MAX_NR_ZONES; zone++)
-+					size += max(READ_ONCE(lrugen->nr_pages[gen][type][zone]), 0L);
  
 -		if (full)
 -			lru_gen_seq_show_full(m, lruvec, max_seq, min_seq, seq);
++				for (zone = 0; zone < MAX_NR_ZONES; zone++)
++					size += max(READ_ONCE(lrugen->nr_pages[gen][type][zone]), 0L);
++
 +				seq_printf(m, " %10lu%c", size, mark);
 +			}
 +
@@ -890,7 +855,7 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  	}
  
  	return 0;
-@@ -5676,22 +5741,37 @@
+@@ -5693,22 +5756,37 @@
  static int run_aging(struct lruvec *lruvec, unsigned long seq,
  		     int swappiness, bool force_scan)
  {
@@ -933,7 +898,7 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  
  	sc->nr_reclaimed = 0;
  
-@@ -5883,17 +5963,20 @@
+@@ -5900,17 +5978,20 @@
  	struct lru_gen_folio *lrugen = &lruvec->lrugen;
  	struct lru_gen_mm_state *mm_state = get_mm_state(lruvec);
  
@@ -960,19 +925,8 @@ diff -Naur a/mm/vmscan.c b/mm/vmscan.c
  }
  
  #ifdef CONFIG_MEMCG
-@@ -5943,6 +6026,9 @@
- 	BUILD_BUG_ON(MIN_NR_GENS + 1 >= MAX_NR_GENS);
- 	BUILD_BUG_ON(BIT(LRU_GEN_WIDTH) <= MAX_NR_GENS);
- 
-+	printk(KERN_INFO "%s %s by %s\n",
-+		RESWAPPINESS_PROGNAME, RESWAPPINESS_VERSION, RESWAPPINESS_AUTHOR);
-+
- 	if (sysfs_create_group(mm_kobj, &lru_gen_attr_group))
- 		pr_err("lru_gen: failed to create sysfs group\n");
- 
-diff -Naur a/mm/workingset.c b/mm/workingset.c
---- a/mm/workingset.c	2026-11-07 14:00:17.803613322 +0000
-+++ b/mm/workingset.c	2026-11-07 14:00:17.811613323 +0000
+--- a/mm/workingset.c	2026-12-15 11:54:23.000000000 +0000
++++ b/mm/workingset.c	2026-12-15 18:02:57.152023303 +0000
 @@ -283,7 +283,7 @@
  	memcg = mem_cgroup_from_private_id(memcg_id);
  	*lruvec = mem_cgroup_lruvec(memcg, pgdat);
