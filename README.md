@@ -51,6 +51,8 @@ Sources used:
 
 - **`0001-linux7.3-Re-swappiness-v1.3.patch`** — **Fixes MGLRU’s broken vm.swappiness behavior** by splitting the shared generation counter into per-type (anon/file) sequences, restoring swappiness as a proper global anon:file reclaim ratio. Source: [Firelzrd](https://github.com/firelzrd/re-swappiness).
 
+- **`0001-6.12.74-lz4kdr-v1.5.patch`** — **LZ4KDR** is a speed-tuned derivative of Huawei’s LZ4KD (a zram-oriented LZ4 variant). It keeps the original on-wire format (byte-for-byte compatible with the upstream LZ4KD decoder) while reworking the encoder search loop for higher speed. Intended as a fast zram backend. Source: [Firelzrd](https://github.com/firelzrd/zram-ir).
+
 
 ### Block I/O
 
