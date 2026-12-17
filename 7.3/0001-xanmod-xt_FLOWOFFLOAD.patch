@@ -1,18 +1,16 @@
-From 7b97383ce2367b7e46cdd753670b3d269b5fad67 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Felix Fietkau <nbd@nbd.name>
 Date: Tue, 20 Feb 2018 15:56:02 +0100
-Subject: [PATCH] netfilter: add xt_FLOWOFFLOAD target [v6.1.72+]
+Subject: [PATCH] netfilter: add xt_FLOWOFFLOAD target (fixed for 7.3.9)
 
-Signed-off-by: Felix Fietkau <nbd@nbd.name>
-Signed-off-by: Alexandre Frade <kernel@xanmod.org>
 ---
  include/net/netfilter/nf_flow_table.h         |   5 +
  include/uapi/linux/netfilter/xt_FLOWOFFLOAD.h |  17 +
  net/netfilter/Kconfig                         |   9 +
  net/netfilter/Makefile                        |   1 +
  net/netfilter/nf_flow_table_core.c            |   5 +-
- net/netfilter/xt_FLOWOFFLOAD.c                | 698 ++++++++++++++++++
- 6 files changed, 732 insertions(+), 3 deletions(-)
+ net/netfilter/xt_FLOWOFFLOAD.c                | 703 ++++++++++++++++++
+ 6 files changed, 737 insertions(+), 3 deletions(-)
  create mode 100644 include/uapi/linux/netfilter/xt_FLOWOFFLOAD.h
  create mode 100644 net/netfilter/xt_FLOWOFFLOAD.c
 
@@ -119,10 +117,10 @@ index c1d99cb370b44..aa3a81cef2e66 100644
  {
 diff --git a/net/netfilter/xt_FLOWOFFLOAD.c b/net/netfilter/xt_FLOWOFFLOAD.c
 new file mode 100644
-index 0000000000000..744bb6aaeb85e
+index 000000000000..111111111111
 --- /dev/null
 +++ b/net/netfilter/xt_FLOWOFFLOAD.c
-@@ -0,0 +1,698 @@
+@@ -0,0 +1,703 @@
 +/*
 + * Copyright (C) 2018-2021 Felix Fietkau <nbd@nbd.name>
 + *
@@ -133,6 +131,7 @@ index 0000000000000..744bb6aaeb85e
 +#include <linux/module.h>
 +#include <linux/init.h>
 +#include <linux/netfilter.h>
++#include <linux/netfilter/x_tables.h>
 +#include <linux/netfilter/xt_FLOWOFFLOAD.h>
 +#include <linux/if_vlan.h>
 +#include <net/ip.h>
@@ -187,7 +186,8 @@ index 0000000000000..744bb6aaeb85e
 +		proto = veth->h_vlan_encapsulated_proto;
 +		break;
 +	case htons(ETH_P_PPP_SES):
-+		proto = nf_flow_pppoe_proto(skb);
++		if (!nf_flow_pppoe_proto(skb, &proto))
++			return NF_ACCEPT;
 +		break;
 +	default:
 +		proto = skb->protocol;
@@ -487,6 +487,9 @@ index 0000000000000..744bb6aaeb85e
 +{
 +	const void *daddr = &ct->tuplehash[!dir].tuple.src.u3;
 +	struct net_device *dev = dst_cache->dev;
++	struct net_device_path_ctx ctx = {
++		.dev = dev,
++	};
 +	struct neighbour *n;
 +	u8 nud_state;
 +
@@ -507,7 +510,8 @@ index 0000000000000..744bb6aaeb85e
 +		return -1;
 +
 +out:
-+	return dev_fill_forward_path(dev, ha, stack);
++	ether_addr_copy(ctx.daddr, ha);
++	return dev_fill_forward_path(&ctx, stack);
 +}
 +
 +static void nf_dev_forward_path(struct nf_flow_route *route,
@@ -628,6 +632,8 @@ index 0000000000000..744bb6aaeb85e
 +	if (!nf_ct_is_confirmed(ct))
 +		return XT_CONTINUE;
 +
++	dir = CTINFO2DIR(ctinfo);
++
 +	devs[dir] = xt_out(par);
 +	devs[!dir] = xt_in(par);
 +
@@ -637,8 +643,6 @@ index 0000000000000..744bb6aaeb85e
 +	if (test_and_set_bit(IPS_OFFLOAD_BIT, &ct->status))
 +		return XT_CONTINUE;
 +
-+	dir = CTINFO2DIR(ctinfo);
-+
 +	if (xt_flowoffload_route(skb, ct, par, &route, dir, devs) < 0)
 +		goto err_flow_route;
 +
@@ -646,8 +650,7 @@ index 0000000000000..744bb6aaeb85e
 +	if (!flow)
 +		goto err_flow_alloc;
 +
-+	if (flow_offload_route_init(flow, &route) < 0)
-+		goto err_flow_add;
++	flow_offload_route_init(flow, &route);
 +
 +	if (tcph) {
 +		ct->proto.tcp.seen[0].flags |= IP_CT_TCP_FLAG_BE_LIBERAL;
